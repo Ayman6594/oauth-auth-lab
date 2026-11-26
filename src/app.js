@@ -49,6 +49,7 @@ export function createApp() {
   app.use('/auth', authRouter);
 
   app.get('/profile', requireAuth, (req, res) => {
+    res.set('Cache-Control', 'no-store'); // personal data: never keep it in browser or proxy caches
     const { id, email, displayName, providers } = req.user;
     res.json({ id, email, displayName, providers: providers.map((p) => p.provider) });
   });
