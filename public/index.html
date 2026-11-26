@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>oauth-auth-lab</title>
+</head>
+<body>
+  <h1>oauth-auth-lab</h1>
+  <p id="error" role="alert"></p>
+
+  <section id="signed-out" hidden>
+    <h2>Log in</h2>
+    <form method="post" action="/auth/login">
+      <label>Email <input name="email" type="email" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button>Log in</button>
+    </form>
+
+    <h2>Register</h2>
+    <form method="post" action="/auth/register">
+      <label>Email <input name="email" type="email" autocomplete="username" required></label>
+      <label>Password (15+ characters) <input name="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" required></label>
+      <button>Create account</button>
+    </form>
+  </section>
+
+  <section id="oauth" hidden>
+    <h2 id="oauth-title">Or continue with</h2>
+    <a id="google" href="/auth/google" hidden>Google</a>
+    <a id="github" href="/auth/github" hidden>GitHub</a>
+  </section>
+
+  <section id="signed-in" hidden>
+    <h2>Profile (GET /profile)</h2>
+    <pre id="profile"></pre>
+    <form method="post" action="/auth/logout"><button>Log out</button></form>
+  </section>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
