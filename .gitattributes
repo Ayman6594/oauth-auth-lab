@@ -1,0 +1,4 @@
+# Store text files with LF in git; Windows checkouts would otherwise get CRLF and break shell scripts in Linux containers
+* text=auto eol=lf
+*.png binary
+*.jpg binary
