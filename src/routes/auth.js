@@ -3,35 +3,93 @@ import { passport } from '../auth/passport.js';
 import { hashPassword } from '../auth/password.js';
 import { User } from '../models/User.js';
 import { config } from '../config.js';
+import { audit } from '../logger.js';
+import { ipLimiter, accountLimiter } from '../security.js';
 
 export const authRouter = Router();
 
+/**
+ * Runs a Passport strategy and writes one audit event for every outcome.
+ * OAuth libraries THROW on state/nonce/PKCE/ID-token validation errors; for callbacks we treat
+ * those as a failed login (403-style redirect + audit), not a 500 - they are what an attack looks like.
+ */
+const authenticate = (strategy, failureUrl) => (req, res, next) =>
+  passport.authenticate(strategy, (err, user, info) => {
+    const isOAuth = strategy !== 'local';
+    if (err && !isOAuth) return next(err);
+    if (err || !user) {
+      const reason = err ? (err.code ?? err.name) : (info?.message ?? 'invalid_credentials');
+      if (err) req.log.warn({ err }, 'oauth callback rejected');
+      audit(req, 'auth.login.failure', { method: strategy, reason, email: isOAuth ? undefined : req.body.email });
+      return res.redirect(failureUrl);
+    }
+    const linking = isOAuth && !!req.user;
+    req.login(user, (loginErr) => {
+      if (loginErr) return next(loginErr);
+      audit(req, linking ? 'auth.link' : 'auth.login.success', { method: strategy, userId: user.id });
+      res.redirect('/');
+    });
+  })(req, res, next);
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-authRouter.post('/register', async (req, res, next) => {
-  const email = String(req.body.email ?? '').trim().toLowerCase();
-  const password = String(req.body.password ?? '');
-  // shortcut: minimal validation (NIST 800-63B: >=15 chars for password-only auth); Phase 3 adds a schema validator.
-  const valid = EMAIL_RE.test(email) && email.length <= 254 && password.length >= 15 && password.length <= 128;
-  // Same response for "invalid" and "already exists": don't tell an attacker which emails are registered.
-  if (!valid || (await User.exists({ email }))) return res.redirect('/?error=register');
+/**
+ * Trust boundary: accept exactly two strings with sane sizes, or nothing.
+ * Arrays/objects (`email[]=a&email[]=b`) are rejected instead of coerced; the 128-char cap
+ * stops multi-KB passwords from being fed to argon2 (CPU/memory DoS).
+ * minPassword: NIST SP 800-63B-4, 15+ chars when a password is the only factor (not enforced at login).
+ */
+function readCredentials(body, minPassword) {
+  const { email, password } = body ?? {};
+  if (typeof email !== 'string' || typeof password !== 'string') return null;
+  const normalized = email.trim().toLowerCase();
+  if (normalized.length > 254 || !EMAIL_RE.test(normalized)) return null;
+  if (password.length < minPassword || password.length > 128) return null;
+  return { email: normalized, password };
+}
 
-  const user = await User.create({ email, passwordHash: await hashPassword(password) });
+authRouter.post('/register', ipLimiter, async (req, res, next) => {
+  const creds = readCredentials(req.body, 15);
+  if (!creds) {
+    audit(req, 'auth.register.failure', { reason: 'invalid_input' });
+    return res.redirect('/?error=register');
+  }
+  // Hash BEFORE the existence check, so "email taken" and "new email" take the same time.
+  const passwordHash = await hashPassword(creds.password);
+  if (await User.exists({ email: creds.email })) {
+    audit(req, 'auth.register.failure', { reason: 'email_exists', email: creds.email });
+    return res.redirect('/?error=register'); // same response as invalid input: no account enumeration
+  }
+  const user = await User.create({ email: creds.email, passwordHash });
+  audit(req, 'auth.register.success', { userId: user.id });
   req.login(user, (err) => (err ? next(err) : res.redirect('/')));
 });
 
 authRouter.post(
   '/login',
-  passport.authenticate('local', { successRedirect: '/', failureRedirect: '/?error=login' }),
+  ipLimiter,
+  (req, res, next) => {
+    const creds = readCredentials(req.body, 1);
+    if (!creds) {
+      audit(req, 'auth.login.failure', { method: 'local', reason: 'invalid_input' });
+      return res.redirect('/?error=login');
+    }
+    req.body = creds;
+    next();
+  },
+  accountLimiter,
+  authenticate('local', '/?error=login'),
 );
 
 // POST, not GET: a GET logout can be triggered by any <img src> on another site.
 authRouter.post('/logout', (req, res, next) => {
+  const userId = req.user?.id;
   req.logout((err) => {
     if (err) return next(err);
     req.session.destroy((err2) => {
       if (err2) return next(err2);
-      res.clearCookie('sid');
+      audit(req, 'auth.logout', { userId });
+      res.clearCookie(config.cookieName, { httpOnly: true, sameSite: 'lax', secure: config.isProd }); // __Host- cookies are only cleared with matching attributes
       res.redirect('/');
     });
   });
@@ -40,8 +98,5 @@ authRouter.post('/logout', (req, res, next) => {
 for (const name of ['google', 'github']) {
   if (!config[name]) continue;
   authRouter.get(`/${name}`, passport.authenticate(name));
-  authRouter.get(
-    `/${name}/callback`,
-    passport.authenticate(name, { successRedirect: '/', failureRedirect: '/?error=oauth' }),
-  );
+  authRouter.get(`/${name}/callback`, authenticate(name, '/?error=oauth'));
 }

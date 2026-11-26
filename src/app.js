@@ -5,24 +5,36 @@ import mongoose from 'mongoose';
 import { config } from './config.js';
 import { passport } from './auth/passport.js';
 import { authRouter } from './routes/auth.js';
+import { httpLogger } from './logger.js';
+import { securityHeaders, sameOriginOnly } from './security.js';
 
-const requireAuth = (req, res, next) =>
+// Not connection.asPromise(): it resolves immediately (with no client) if connect() hasn't been called yet.
+const mongoClient = () =>
+  mongoose.connection.readyState === 1
+    ? Promise.resolve(mongoose.connection.getClient())
+    : new Promise((resolve) => mongoose.connection.once('connected', () => resolve(mongoose.connection.getClient())));
+
+const requireAuth =(req, res, next) =>
   req.isAuthenticated() ? next() : res.status(401).json({ error: 'unauthorized' });
 
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  // Behind a TLS-terminating proxy (Render/Railway) Express must trust X-Forwarded-Proto to set Secure cookies.
+  // Behind a TLS-terminating proxy (Render/Railway) Express must trust X-Forwarded-* for req.ip and Secure cookies.
   if (config.isProd) app.set('trust proxy', 1);
 
+  app.use(securityHeaders); // first: every response gets the headers, including errors and 404s
+  app.use(httpLogger);
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));
+  app.use(sameOriginOnly); // CSRF gate before anything that changes state
   app.use(
     session({
-      name: 'sid', // don't advertise the framework (default is connect.sid)
+      name: config.cookieName,
       secret: config.sessionSecret,
       resave: false,
       saveUninitialized: false, // no session (and no cookie) until there is something to store
-      store: MongoStore.create({ client: mongoose.connection.getClient() }),
+      // Reuse mongoose's pool; resolve only once it is really connected, so the app can be created before the DB is up.
+      store: MongoStore.create({ clientPromise: mongoClient() }),
       cookie: {
         httpOnly: true, // JavaScript can't read it -> XSS can't steal it
         sameSite: 'lax', // sent on top-level redirects back from Google/GitHub; 'strict' would break the OAuth callback
@@ -43,9 +55,11 @@ export function createApp() {
 
   app.get('/providers', (req, res) => res.json({ google: !!config.google, github: !!config.github }));
 
-  // Never leak stack traces or internals to the client.
+  app.use((req, res) => res.status(404).json({ error: 'not_found' }));
+
+  // Full error goes to the log (with the request id); the client gets nothing it could use.
   app.use((err, req, res, next) => {
-    console.error(err);
+    req.log.error({ err }, 'unhandled error');
     res.status(500).json({ error: 'internal_error' });
   });
 
