@@ -1,0 +1,137 @@
+# Security testing (Phase 4)
+
+Attacks run against this app on localhost only. Each section: the attack, the result, the fix, and the log line that detects it.
+Audit lines are pino JSON; filter with `"audit":true`.
+
+## Part 1 (summary)
+
+- **Hash cost**: `attacks/hash-cost.mjs` benchmarks argon2id (m=19 MiB, t=2, p=1) per guess.
+- **CSRF**: `attacks/csrf.html` (opened from `file://`) → login/logout POSTs blocked with 403, event `security.csrf_blocked`.
+- **Session fixation**: the session ID changes on login (Passport 0.7 `req.login` regenerates the session).
+
+## Attack 4: OAuth callback tampering
+
+**Why it matters.** The callback is where the app turns a `code` into a logged-in user. If it accepts a code it didn't ask
+for, an attacker can log a victim into the attacker's account (login CSRF) or inject a stolen code.
+
+**Attack.** For each provider, a fresh flow (`GET /auth/<p>` with a cookie jar, to get a session and a real `state`), then a forged callback:
+
+| Case | GitHub | Google |
+| --- | --- | --- |
+| no session, no state | `Unable to verify authorization request state.` | `Unable to verify authorization request state` |
+| session, `state` missing | `Invalid authorization request state.` | ClientError: `response parameter "state" missing` |
+| session, `state` tampered | `Invalid authorization request state.` | ClientError: `unexpected "state" response parameter value` |
+| valid `state`, forged `code` | `Failed to obtain access token` (GitHub refused the code) | `invalid_grant` (Google refused the code) |
+| replay of the same URL | `Unable to verify ...` (state already used) | `Unable to verify ...` (state already used) |
+| Google only: `iss=https://evil.example` | – | ClientError: `unexpected "iss" (issuer) response parameter value` |
+
+Every case: `302 → /?error=oauth`, no session created.
+
+**What protects us.**
+- `state` is stored in the session and is **single-use**: the libraries delete it *before* comparing, so even a failed attempt burns it. A replayed callback URL always fails.
+- **PKCE**: the `code_verifier` lives in the server session, so a stolen `code` is useless without it.
+- **`iss` check (RFC 9207, Google only)**: Google advertises `authorization_response_iss_parameter_supported`, so openid-client requires `iss` in the callback and rejects a wrong one. This stops IdP mix-up attacks. GitHub doesn't send `iss`.
+- The IdP itself rejects unknown or already-used codes (`invalid_grant`).
+
+**Fix.** No vulnerability. One **detection** gap fixed in `src/routes/auth.js`: the audit `reason` used `err.code`, so for Google "state missing",
+"state tampered" and "evil issuer" all logged the same `OAUTH_INVALID_RESPONSE`. It now logs the IdP error (`err.error`, e.g. `invalid_grant`),
+else the underlying cause (openid-client wraps the detail in `err.cause`), else the message. Verified: each case above now logs its own reason.
+
+**Detection.**
+```json
+{"audit":true,"event":"auth.login.failure","method":"google","reason":"unexpected \"state\" response parameter value"}
+{"audit":true,"event":"auth.login.failure","method":"google","reason":"unexpected \"iss\" (issuer) response parameter value"}
+```
+Alert idea: several `auth.login.failure` with `method` google/github from one IP in a few minutes.
+
+## Attack 5: redirect_uri manipulation
+
+**Why it matters.** The IdP sends the `code` to `redirect_uri`. If an attacker can point it at their own host, they receive the victim's code.
+
+**Attack and result.**
+- **Our app**: `GET /auth/<p>` with `Host: evil.example` or `X-Forwarded-Host: evil.example` → `redirect_uri` stays `http://localhost:3000/auth/<p>/callback`. It comes from `.env` (`*_CALLBACK_URL`, checked at startup to be on `BASE_URL`), never from request headers.
+- **Google (exact match)**:
+
+  | redirect_uri | result |
+  | --- | --- |
+  | `https://evil.example/cb` | `invalid_request` (also not a registered URI) |
+  | `.../auth/google/callback/extra` | `redirect_uri_mismatch` |
+  | `.../auth/google/callback/` (trailing slash) | `redirect_uri_mismatch` |
+  | `http://LOCALHOST:3000/auth/google/callback` | accepted (hostnames are case-insensitive: same URI) |
+  | exact registered URI | accepted |
+
+- **GitHub (subpath rule)**: GitHub accepts any `redirect_uri` on the same host and port whose path is **under** the registered callback path.
+  GitHub shows its login page before checking `redirect_uri`, so this part is tested in a signed-in browser (see below).
+
+**Fix.** Nothing to change in code. Defense rules this app follows:
+- Register the **full** callback path at GitHub (`/auth/github/callback`), never just the origin. With the subpath rule, a registered `http://localhost:3000` would accept a code sent to *any* page of the app.
+- Keep nothing under `/auth/github/callback/` that could leak the URL (open redirects, user content, third-party scripts: the code would leak via `Referer`). Unknown paths return a JSON 404.
+- PKCE makes a leaked GitHub code useless without the session's `code_verifier`.
+
+**Detection.** The app never sees a request to `evil.example`; the IdP blocks it. On our side: unexpected paths under the callback show up as `404` in the request log (`"path":"/auth/github/callback/extra"`, `"statusCode":404`).
+
+## Attack 6: brute force on POST /auth/login
+
+**Why it matters.** Login is the one endpoint where an attacker can guess at scale (credential stuffing, password spraying).
+
+**Attack.** With a fresh process:
+- 7 guesses for one account, with case/space variants (`VICTIM@lab.test`, `" victim@lab.test"`, ...) → `302 ×5`, then `429 ×2` (`limiter:"account"`).
+  The email is normalized **before** the limiter, so variants share one counter.
+- 15 guesses on rotating emails with a fake `X-Forwarded-For` per request → `302` until the IP's 20th request, then `429` (`limiter:"ip"`).
+  The fake header is ignored because `trust proxy` is off in dev (and set to exactly 1 hop in production).
+
+**Finding.** During the first run, `node --watch` restarted the app mid-attack (spurious change event in `node_modules`), which
+**reset the in-memory counters**: 22 guesses, zero 429s. Same thing happens on every deploy or crash, and with 2+ instances each one has its own counters.
+
+**Fix.** Accepted risk for the lab, already marked `shortcut:` in `src/security.js`. Upgrade when deploying: a shared store
+(MongoDB or Redis) for express-rate-limit, so counters survive restarts and are shared between instances.
+
+**Detection.**
+```json
+{"audit":true,"event":"auth.login.failure","method":"local","reason":"invalid_credentials","email":"victim@lab.test"}
+{"audit":true,"event":"security.rate_limited","path":"/login","limiter":"account"}
+```
+Alert ideas: many `auth.login.failure` for one `email` from many IPs (spraying / botnet); many distinct emails from one IP (stuffing).
+
+## Attack 7: OWASP ZAP scan
+
+**Why it matters.** A scanner covers the broad, boring checks (headers, cookies, info leaks, injection probes on every crawled URL) that manual testing skips.
+
+**Attack.** Official image, crawl + active scan, report in `logs/zap/` (gitignored):
+```powershell
+docker run --rm -v "${PWD}\logs\zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable zap-full-scan.py -t http://host.docker.internal:3000 -m 2 -I -r zap-report.html -J zap-report.json
+```
+Result: **0 FAIL, 5 WARN, 137 PASS** (SQL/NoSQL injection, XSS, path traversal, SSTI, command injection... all pass).
+
+**Triage.**
+
+| Alert | ZAP risk | Verdict | Why |
+| --- | --- | --- | --- |
+| CSP: `style-src 'unsafe-inline'`, wildcard `style-src`/`font-src https:` [10055] | Medium | **True positive → fixed** | Helmet defaults. We use no inline styles or external fonts; injected CSS can exfiltrate page data. Now `style-src 'self'`, `font-src 'self'`. |
+| Permissions-Policy not set [10063] | Low | **True positive → fixed** | Helmet doesn't set it. Now denies camera, microphone, geolocation, payment, usb. |
+| Absence of anti-CSRF tokens [10202] | Medium | **False positive** | ZAP looks for a token field. CSRF is blocked with Fetch Metadata + `Origin` (`sameOriginOnly`), proven in Part 1 and by ZAP's own 740 POSTs all getting 403. |
+| Bypassing 403 [40038] | Medium | **False positive** | Express ignores `X-Original-URL`/`X-Rewrite-URL`. Rechecked by hand: POSTs with those headers still get 403; `GET /` just returns the normal page, which ZAP read as a bypass. |
+| Cross-Origin-Embedder-Policy missing [90004] | Low | **Accepted risk** | COEP is for cross-origin isolation (SharedArrayBuffer, high-precision timers), which the app doesn't use. `require-corp` would break cross-origin images (e.g. Google/GitHub avatars) later. |
+| Informational: auth request / session cookie identified, cache headers, user-agent fuzzer, "suspicious comment" in `app.js` | Info | No action | Descriptive only. The comment is a security note ("never echo query-string content"), not a leak. |
+
+**Coverage gap (important).** All 740 of ZAP's POSTs (`/auth/login`, `/auth/register`, `/auth/logout`) were stopped by the CSRF gate,
+because ZAP doesn't send `Origin`. So the active scan never reached the login/register handlers. Covered by hand instead (valid `Origin`):
+`email[$ne]=x&password[$ne]=x`, `email[$gt]=`, duplicate `email` params, `{"$ne":null}` as a string, and a JSON body → all `302 /?error=login`,
+audit `reason:"invalid_input"`. The urlencoded parser runs with `extended:false` (no nested objects), there is no JSON parser, and
+`readCredentials` accepts only strings. Even with `Origin` set, the 20/15 min IP limiter would cap a scanner on these endpoints: a deeper
+handler scan needs a staging profile with its own limits, never weakened limits in the real app.
+
+**Verification.** After the fixes, `zap-baseline.py` (passive) no longer reports the CSP or Permissions-Policy alerts.
+
+**Detection.** A scan is loud: hundreds of `security.csrf_blocked` from one IP in minutes, plus 404s on probe paths (`/robots.txt`, `/sitemap.xml`, `/.git`).
+```json
+{"audit":true,"event":"security.csrf_blocked","ip":"::ffff:127.0.0.1","path":"/auth/register"}
+```
+
+## Other findings / backlog
+
+- **Startup depends on Google**: `server.js` awaits OIDC discovery; one DNS failure (`ENOTFOUND accounts.google.com`, seen during this phase) crashes the
+  whole app, local login included. Fix later: retry discovery in the background and disable only the Google button until it succeeds.
+- Rate-limit counters are in memory (reset on restart, not shared). See Attack 6.
+- `auth.link` is logged even when the identity was already linked (Phase 5, with a test).
+- The account limiter isn't reset after a successful login.
