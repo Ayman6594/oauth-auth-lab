@@ -149,8 +149,14 @@ handler scan needs a staging profile with its own limits, never weakened limits 
 
 ## Other findings / backlog
 
-- **Startup depends on Google**: `server.js` awaits OIDC discovery; one DNS failure (`ENOTFOUND accounts.google.com`, seen during this phase) crashes the
-  whole app, local login included. Fix later: retry discovery in the background and disable only the Google button until it succeeds.
+Fixed in Phase 5, each with a test in `tests/`:
+- **Startup depended on Google**: one DNS failure (`ENOTFOUND accounts.google.com`) crashed the whole app. Now only Google is disabled
+  (logged at error level); local and GitHub login keep working. Still open: no background retry, Google comes back on the next restart.
+- **`auth.link` logged when nothing was linked**: `resolveOAuthUser` now reports `{ linked: true }` only when it adds an identity.
+- **Account limiter not reset after a successful login**: now reset, so one typo after logging in doesn't lock the user out.
+- **GitHub `iss` not checked**: a wrong issuer is now rejected (`reason:"iss_mismatch"`) before any token request.
+- **Oversized body (413) answered as 500 and logged as an error**: 4xx from libraries keep their status, return `bad_request` and log at warn.
+
+Still open:
 - Rate-limit counters are in memory (reset on restart, not shared). See Attack 6.
-- `auth.link` is logged even when the identity was already linked (Phase 5, with a test).
-- The account limiter isn't reset after a successful login.
+- Dev-only `npm audit` findings (18 moderate, `glob`/`minimatch` via Jest); production dependencies: 0. Phase 7 (Dependabot + audit job).
