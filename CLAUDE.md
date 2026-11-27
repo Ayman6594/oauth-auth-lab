@@ -15,6 +15,20 @@ The owner is learning Security / Cloud / DevOps. Teach while building.
 - **Own systems only.** Attack/scan only this app on localhost (or its own deployment).
 - **Git.** Conventional commits (`feat:`, `fix:`, `docs:`, `test:`, `ci:`, `chore:`). Commit after each phase. Don't push until told to.
 
+## Roadmap
+Done: Phase 0 (bootstrap), 1 (OAuth/OIDC concepts), 2 (app), 3 (hardening), 4 (attacks, `docs/security-testing.md`).
+
+- **Phase 5 - Tests:** Jest + Supertest for auth flows and security checks. Run them for real and show results.
+- **Phase 6 - Containers:** multi-stage Dockerfile, non-root user, healthcheck, docker-compose (app + MongoDB). Scan the image with Trivy.
+- **Phase 7 - CI/CD (GitHub Actions, free):** jobs lint, tests, npm audit, Gitleaks (secrets), Trivy (image), CodeQL; Dependabot config. Explain what each job catches. CodeQL on a private repo needs paid GitHub Advanced Security: ask before that job whether to make the repo public.
+- **Phase 8 - Free deploy:** Render or Railway (or Azure/AWS free tier) + MongoDB Atlas M0, HTTPS, env vars set in the platform. Explain cost risks and budget alerts. Warn before anything that needs a credit card. Update OAuth redirect URIs for production (new production secrets, separate from dev).
+- **Phase 9 - Monitoring:** /health endpoint, structured logs, optional Prometheus metrics + Grafana in docker-compose (local, free). Show 2 useful alerts (e.g. many failed logins).
+- **Phase 10 - Docs and review:** project-docs skill → README.md (+ docs/architecture.md, docs/runbook.md); threat-model skill → docs/threat-model.md. Then a final review of the whole repo: bugs, security holes, leftover secrets, unnecessary code. Fix what you can, list what remains.
+
+**Definition of done:** tests pass, CI green, no secrets in git history, image scan clean or documented, README quick start works from a fresh clone, threat model written, deployed on a free tier.
+
+After each phase: summary, verification checklist, 1 enterprise connection, 1 interview question, then wait for "next".
+
 ## Layout
 - `src/` app code
 - `tests/` Jest + Supertest
