@@ -2,7 +2,7 @@ import http from 'node:http';
 import client from 'prom-client';
 import mongoose from 'mongoose';
 
-export const registry = new client.Registry();
+const registry = new client.Registry();
 client.collectDefaultMetrics({ register: registry }); // CPU, memory, event-loop lag, GC
 
 // Labels must stay a small fixed set: never IP, email or free-text reasons (each new value = a new time series).

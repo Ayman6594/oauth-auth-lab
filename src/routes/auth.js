@@ -55,13 +55,17 @@ authRouter.post('/register', ipLimiter, async (req, res, next) => {
     audit(req, 'auth.register.failure', { reason: 'invalid_input' });
     return res.redirect('/?error=register');
   }
-  // Hash BEFORE the existence check, so "email taken" and "new email" take the same time.
+  // Always hash first, so "email taken" and "new email" take the same time.
   const passwordHash = await hashPassword(creds.password);
-  if (await User.exists({ email: creds.email })) {
+  let user;
+  try {
+    // The unique index decides, not a prior exists() check: two parallel sign-ups could both pass that check.
+    user = await User.create({ email: creds.email, passwordHash });
+  } catch (err) {
+    if (err.code !== 11000) throw err;
     audit(req, 'auth.register.failure', { reason: 'email_exists', email: creds.email });
     return res.redirect('/?error=register'); // same response as invalid input: no account enumeration
   }
-  const user = await User.create({ email: creds.email, passwordHash });
   audit(req, 'auth.register.success', { userId: user.id });
   req.login(user, (err) => (err ? next(err) : res.redirect('/')));
 });

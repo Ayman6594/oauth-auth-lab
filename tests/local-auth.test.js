@@ -40,6 +40,12 @@ describe('register', () => {
     expect(sid(res)).toBeUndefined();
     expect(logs.audit()).toContainEqual(expect.objectContaining({ event: 'auth.register.failure', reason: 'email_exists' }));
   });
+
+  test('two simultaneous registrations for one email: one succeeds, the other is a normal failure (no 500)', async () => {
+    const body = { email: 'race@lab.test', password: PW };
+    const results = await Promise.all([post(request(app), '/auth/register', body), post(request(app), '/auth/register', body)]);
+    expect(results.map((r) => r.headers.location).sort()).toEqual(['/', '/?error=register']);
+  });
 });
 
 describe('login, session, logout', () => {
