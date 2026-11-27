@@ -1,0 +1,28 @@
+# Weekly PRs that bump every pin in the repo; CI must pass before merging.
+# cooldown: only propose versions public for 7+ days. Most malicious releases (hijacked maintainer accounts)
+# are detected and pulled within days, so we never install them during that window.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 5
+    groups:
+      dev-dependencies:
+        dependency-type: development
+
+  - package-ecosystem: github-actions # bumps the pinned commit SHAs in .github/workflows
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+
+  - package-ecosystem: docker # Dockerfile base image (tag + digest)
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+
+  - package-ecosystem: docker-compose # mongo image in docker-compose.yml
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
