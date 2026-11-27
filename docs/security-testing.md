@@ -60,13 +60,28 @@ Alert idea: several `auth.login.failure` with `method` google/github from one IP
   | `http://LOCALHOST:3000/auth/google/callback` | accepted (hostnames are case-insensitive: same URI) |
   | exact registered URI | accepted |
 
-- **GitHub (subpath rule)**: GitHub accepts any `redirect_uri` on the same host and port whose path is **under** the registered callback path.
-  GitHub shows its login page before checking `redirect_uri`, so this part is tested in a signed-in browser (see below).
+- **GitHub**: shows its login page before checking `redirect_uri`, so tested in a signed-in browser:
+
+  | redirect_uri | result |
+  | --- | --- |
+  | `https://evil.example/cb` | "The redirect_uri is not associated with this application" |
+  | `http://localhost:3001/auth/github/callback` | **accepted**: GitHub redirected a real code to port 3001 |
+  | `http://localhost:3000/` | rejected |
+  | `.../auth/github/callback/extra` | rejected (GitHub documents a subpath rule; it was not applied for this app) |
+  | `.../auth/github/callback/../../profile` | rejected |
+
+**Finding: any port on loopback (GitHub, dev only).** For loopback callbacks GitHub ignores the port (RFC 8252 rule for native apps).
+On a dev machine, any local process listening on another port receives a code for the signed-in user's GitHub account.
+Not an account takeover here: redeeming the code needs our `client_secret`, and injecting it into our callback makes us redeem it with
+`redirect_uri=...:3000/...`, which RFC 6749 §4.1.3 requires the IdP to reject because it differs from the authorize request (not verified against GitHub).
+Does not apply in production, where the callback is `https://<domain>`.
+GitHub also sends `iss=https://github.com/login/oauth` (RFC 9207) on the callback; `passport-github2` doesn't check it (Google's `iss` is checked).
 
 **Fix.** Nothing to change in code. Defense rules this app follows:
-- Register the **full** callback path at GitHub (`/auth/github/callback`), never just the origin. With the subpath rule, a registered `http://localhost:3000` would accept a code sent to *any* page of the app.
-- Keep nothing under `/auth/github/callback/` that could leak the URL (open redirects, user content, third-party scripts: the code would leak via `Referer`). Unknown paths return a JSON 404.
-- PKCE makes a leaked GitHub code useless without the session's `code_verifier`.
+- Register the **full** callback path, never just the origin.
+- Keep nothing under the callback path that could leak the URL (open redirects, user content, third-party scripts: the code would leak via `Referer`). Unknown paths return a JSON 404.
+- Use a separate GitHub OAuth app for production with an `https` callback, so the loopback rule never applies to real users.
+- PKCE makes a leaked code useless without the session's `code_verifier`.
 
 **Detection.** The app never sees a request to `evil.example`; the IdP blocks it. On our side: unexpected paths under the callback show up as `404` in the request log (`"path":"/auth/github/callback/extra"`, `"statusCode":404`).
 
