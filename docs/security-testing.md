@@ -30,8 +30,12 @@ Every case: `302 → /?error=oauth`, no session created.
 **What protects us.**
 - `state` is stored in the session and is **single-use**: the libraries delete it *before* comparing, so even a failed attempt burns it. A replayed callback URL always fails.
 - **PKCE**: the `code_verifier` lives in the server session, so a stolen `code` is useless without it.
-- **`iss` check (RFC 9207, Google only)**: Google advertises `authorization_response_iss_parameter_supported`, so openid-client requires `iss` in the callback and rejects a wrong one. This stops IdP mix-up attacks. GitHub doesn't send `iss`.
-- The IdP itself rejects unknown or already-used codes (`invalid_grant`).
+- **`iss` check (RFC 9207, Google only)**: Google advertises `authorization_response_iss_parameter_supported`, so openid-client requires `iss` in the callback and rejects a wrong one. This stops IdP mix-up attacks. GitHub sends `iss` too, but `passport-github2` doesn't check it.
+- The IdP itself rejects unknown codes (`invalid_grant`). Reused real codes never reach the IdP: the `state` check fails first.
+
+**Browser "replay" (lesson).** Pressing Back after a real login doesn't replay the callback: its 302 isn't a history entry, so the browser
+lands on `/auth/<p>`, which starts a **new** flow (new state, new code, silent re-consent). The log proves it: every callback follows a fresh `GET /auth/<p>`.
+A true replay needs the exact callback URL (DevTools Network with "Preserve log"); in this app it takes the same path as the curl replay above.
 
 **Fix.** No vulnerability. One **detection** gap fixed in `src/routes/auth.js`: the audit `reason` used `err.code`, so for Google "state missing",
 "state tampered" and "evil issuer" all logged the same `OAUTH_INVALID_RESPONSE`. It now logs the IdP error (`err.error`, e.g. `invalid_grant`),
