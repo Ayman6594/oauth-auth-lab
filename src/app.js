@@ -24,6 +24,14 @@ export function createApp() {
   if (config.isProd) app.set('trust proxy', 1);
 
   app.use(securityHeaders); // first: every response gets the headers, including errors and 404s
+
+  // Before the logger and sessions: probes every few seconds must not flood logs or create sessions.
+  // 200 only when the app can really serve logins (DB connected). Reveals nothing else.
+  app.get('/health', (req, res) => {
+    const up = mongoose.connection.readyState === 1;
+    res.set('Cache-Control', 'no-store').status(up ? 200 : 503).json({ status: up ? 'ok' : 'unavailable' });
+  });
+
   app.use(httpLogger);
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));
   app.use(sameOriginOnly); // CSRF gate before anything that changes state
