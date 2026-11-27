@@ -1,0 +1,35 @@
+# Render Blueprint: the production service as code. Free plan: never add a payment method to the Render
+# workspace, so the worst case is suspension, never a bill (docs/deploy.md).
+services:
+  - type: web
+    name: oauth-auth-lab
+    runtime: docker # builds ./Dockerfile (same image CI scans with Trivy)
+    plan: free
+    region: frankfurt # keep the Atlas cluster in the same area (AWS eu-central-1) for latency
+    branch: main
+    healthCheckPath: /health # 200 only when MongoDB is connected
+    autoDeployTrigger: checksPass # deploy only when every GitHub CI check on the commit passed
+    envVars:
+      # NODE_ENV=production comes from the image: https-only BASE_URL, Secure __Host- cookie, trust proxy.
+      - key: LOG_LEVEL
+        value: info
+      - key: SESSION_SECRET
+        generateValue: true # random 256-bit value made by Render; never typed or stored anywhere else
+      # Secrets and URLs: prompted in the Render Dashboard at creation, never in git. Production values only,
+      # separate from dev (docs/deploy.md). OAuth vars may stay empty on the first deploy: that provider is then off.
+      - key: BASE_URL
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_CALLBACK_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_CALLBACK_URL
+        sync: false
