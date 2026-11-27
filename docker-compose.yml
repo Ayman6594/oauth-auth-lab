@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
 
   mongo:
-    image: mongo:8.3.17
+    image: mongo:8.3.17@sha256:747773029b84309981a3624a1af64ffc8c4d792283cc0834f26fe01fc6d28b34 # digest = immutable; Dependabot bumps tag + digest
     environment:
       MONGO_INITDB_ROOT_USERNAME: root
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}

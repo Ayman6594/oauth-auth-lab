@@ -1,14 +1,14 @@
 # syntax=docker/dockerfile:1
 
 # ---- Stage 1: production dependencies only (jest, supertest... never reach the final image)
-FROM node:26.13.1-alpine AS deps
+FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # --ignore-scripts: no package install scripts run (supply-chain defense); none of our prod deps need one.
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 # ---- Stage 2: runtime
-FROM node:26.13.1-alpine
+FROM node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
 ENV NODE_ENV=production
 # Trivy findings (docs/container-security.md):
 # - apk upgrade: OS packages (OpenSSL, zlib) fixed by Alpine after the base image was published.
