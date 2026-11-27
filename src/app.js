@@ -68,7 +68,7 @@ export function createApp() {
 
   // Full error goes to the log (with the request id); the client gets nothing it could use.
   // 4xx from libraries (e.g. 413 body too large) are client mistakes: warn, so they can't flood error alerts.
-  app.use((err, req, res, next) => {
+  app.use((err, req, res, _next) => {
     if (err.status >= 400 && err.status < 500) {
       req.log.warn({ err }, 'client error');
       return res.status(err.status).json({ error: 'bad_request' });
