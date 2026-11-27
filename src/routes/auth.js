@@ -18,7 +18,8 @@ const authenticate = (strategy, failureUrl) => (req, res, next) =>
     const isOAuth = strategy !== 'local';
     if (err && !isOAuth) return next(err);
     if (err || !user) {
-      const reason = err ? (err.code ?? err.name) : (info?.message ?? 'invalid_credentials');
+      // err.error = IdP error (e.g. invalid_grant); openid-client puts "state missing / bad state / bad issuer" in err.cause (err.code is the same for all).
+      const reason = err ? (err.error ?? err.cause?.message ?? err.message) : (info?.message ?? 'invalid_credentials');
       if (err) req.log.warn({ err }, 'oauth callback rejected');
       audit(req, 'auth.login.failure', { method: strategy, reason, email: isOAuth ? undefined : req.body.email });
       return res.redirect(failureUrl);

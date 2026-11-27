@@ -3,15 +3,25 @@ import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import { config } from './config.js';
 import { audit } from './logger.js';
 
-export const securityHeaders = helmet({
-  contentSecurityPolicy: {
-    directives: {
-      // Only our own scripts; no inline JS, so an injected <script> won't run.
-      // http://localhost would be broken by upgrade-insecure-requests, so prod only.
-      upgradeInsecureRequests: config.isProd ? [] : null,
+export const securityHeaders = [
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        // Only our own scripts; no inline JS, so an injected <script> won't run.
+        // Helmet's defaults also allow inline/https: styles and https: fonts; we use neither (injected CSS can leak page data).
+        styleSrc: ["'self'"],
+        fontSrc: ["'self'"],
+        // http://localhost would be broken by upgrade-insecure-requests, so prod only.
+        upgradeInsecureRequests: config.isProd ? [] : null,
+      },
     },
+  }),
+  // Helmet doesn't set this: deny powerful browser features we never use.
+  (req, res, next) => {
+    res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    next();
   },
-});
+];
 
 /**
  * CSRF defense without tokens: browsers send `Sec-Fetch-Site` on every request and `Origin`
