@@ -1,5 +1,5 @@
-# Render Blueprint: the production service as code. Free plan: never add a payment method to the Render
-# workspace, so the worst case is suspension, never a bill (docs/deploy.md).
+# Render Blueprint: the production service as code (prepared, not deployed: docs/deploy.md).
+# Render asks for a card even on Free: keep the instance on the free plan so nothing is billed.
 services:
   - type: web
     name: oauth-auth-lab
