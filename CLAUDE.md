@@ -16,7 +16,7 @@ The owner is learning Security / Cloud / DevOps. Teach while building.
 - **Git.** Conventional commits (`feat:`, `fix:`, `docs:`, `test:`, `ci:`, `chore:`). Commit after each phase. Don't push until told to.
 
 ## Roadmap
-Done: Phase 0 (bootstrap), 1 (OAuth/OIDC concepts), 2 (app), 3 (hardening), 4 (attacks, `docs/security-testing.md`).
+Done: Phase 0 (bootstrap), 1 (OAuth/OIDC concepts), 2 (app), 3 (hardening), 4 (attacks, `docs/security-testing.md`), 5 (tests), 6 (containers, `docs/container-security.md`).
 
 - **Phase 5 - Tests:** Jest + Supertest for auth flows and security checks. Run them for real and show results.
 - **Phase 6 - Containers:** multi-stage Dockerfile, non-root user, healthcheck, docker-compose (app + MongoDB). Scan the image with Trivy.
