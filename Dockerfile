@@ -25,9 +25,9 @@ COPY public ./public
 USER node
 EXPOSE 3000
 
-# No curl/wget needed: Node's own fetch. Unhealthy = DB down or process stuck.
+# No curl/wget needed: Node's own fetch. Unhealthy = DB down or process stuck. Same PORT as the app (Render sets 10000).
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+  CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.PORT || 3000}/health`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 
 # node directly, not `npm start`: npm doesn't forward SIGTERM, which would break graceful shutdown.
 CMD ["node", "src/server.js"]
