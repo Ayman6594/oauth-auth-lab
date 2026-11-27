@@ -27,6 +27,7 @@ export const config = {
   isProd,
   origin,
   port: Number(env.PORT ?? 3000),
+  metricsPort: env.METRICS_PORT ? Number(env.METRICS_PORT) : null, // off unless set (docker-compose sets it)
   mongoUri: env.MONGODB_URI,
   sessionSecret: env.SESSION_SECRET,
   // __Host- prefix: browser only accepts it with Secure, Path=/ and no Domain, so a subdomain can't overwrite it.

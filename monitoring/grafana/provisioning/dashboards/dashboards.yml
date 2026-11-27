@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: oauth-auth-lab
+    type: file
+    allowUiUpdates: false # dashboards are code: change the JSON in git, not in the UI
+    options:
+      path: /var/lib/grafana/dashboards

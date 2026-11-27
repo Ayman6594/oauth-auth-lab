@@ -1,0 +1,23 @@
+groups:
+  - name: oauth-auth-lab
+    rules:
+      # Brute force / credential stuffing. Normal users mistype a few times; >10 failures in 5 minutes across the app
+      # is an attack or a broken login page. The metric has no IP label: pivot to the audit logs for who and from where.
+      - alert: FailedLoginSpike
+        expr: sum(increase(auth_events_total{event="auth.login.failure"}[5m])) > 10
+        for: 1m # must hold for a minute: one burst from a confused user shouldn't page anyone
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanize }} failed logins in the last 5 minutes"
+          description: 'Check audit logs: event="auth.login.failure", group by ip and email. Also look for event="security.rate_limited".'
+
+      # Users can't log in: the process is gone (scrape fails, up=0) or it runs without its database.
+      - alert: AppDown
+        expr: up{job="oauth-auth-lab"} == 0 or mongodb_connected == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "oauth-auth-lab can't serve logins"
+          description: "up=0: container stopped or crashed (docker compose ps / logs app). mongodb_connected=0: MongoDB down or unreachable."

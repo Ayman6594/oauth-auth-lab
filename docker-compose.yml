@@ -11,6 +11,7 @@ services:
       # Local = plain http. Production mode requires https (Secure cookies, __Host- prefix): Phase 8, behind TLS.
       NODE_ENV: development
       MONGODB_URI: mongodb://app:${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env}@mongo:27017/oauth-auth-lab?authSource=oauth-auth-lab
+      METRICS_PORT: 9464 # Prometheus scrapes app:9464 over the edge network; deliberately not in `ports:`
     ports:
       - "127.0.0.1:3000:3000" # loopback only: the default 0.0.0.0 would expose the app to the whole LAN
     depends_on:
@@ -43,6 +44,49 @@ services:
     networks: [db]
     restart: unless-stopped
 
+  # ---- Monitoring (optional): docker compose --profile monitoring up -d
+  prometheus:
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    profiles: [monitoring]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090" # Prometheus has no login: loopback only
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana-oss:13.0.2@sha256:5dad0df181cb644a14e13617b913b261a54f7d4fd4510721dba420929f35bea2
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false" # no usage stats sent to Grafana Labs
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SECURITY_COOKIE_SAMESITE: strict
+      GF_PLUGINS_PREINSTALL_DISABLED: "true" # no plugin downloads at startup (supply chain + read-only filesystem)
+    volumes:
+      # Only our two folders: mounting all of provisioning/ would hide the image's other (empty) ones.
+      - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3001:3000" # 3000 is the app
+    depends_on: [prometheus]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [edge]
+    restart: unless-stopped
+
 networks:
   edge: {} # internet access (Google/GitHub) + the published port
   db:
@@ -50,3 +94,5 @@ networks:
 
 volumes:
   mongo-data: {}
+  prometheus-data: {}
+  grafana-data: {}

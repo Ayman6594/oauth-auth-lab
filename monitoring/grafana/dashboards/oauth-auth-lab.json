@@ -1,0 +1,35 @@
+{
+  "uid": "oauth-auth-lab",
+  "title": "oauth-auth-lab",
+  "schemaVersion": 39,
+  "time": { "from": "now-30m", "to": "now" },
+  "refresh": "15s",
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Can serve logins (process up and DB connected)",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 6 },
+      "targets": [{ "refId": "A", "expr": "min(up{job=\"oauth-auth-lab\"}) * min(mongodb_connected)" }],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }]
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Failed logins per 5 min (alert above 10)",
+      "gridPos": { "x": 8, "y": 0, "w": 16, "h": 6 },
+      "targets": [{ "refId": "A", "expr": "sum by (method) (increase(auth_events_total{event=\"auth.login.failure\"}[5m]))", "legendFormat": "{{method}}" }],
+      "fieldConfig": {
+        "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 10 }] }, "custom": { "thresholdsStyle": { "mode": "line" } } }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Auth and security events per minute",
+      "gridPos": { "x": 0, "y": 6, "w": 24, "h": 8 },
+      "targets": [{ "refId": "A", "expr": "sum by (event) (rate(auth_events_total[5m])) * 60", "legendFormat": "{{event}}" }]
+    }
+  ]
+}

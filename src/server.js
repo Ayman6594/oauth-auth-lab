@@ -3,10 +3,12 @@ import { config } from './config.js';
 import { logger } from './logger.js';
 import { configurePassport } from './auth/passport.js';
 import { createApp } from './app.js';
+import { startMetricsServer } from './metrics.js';
 
 await mongoose.connect(config.mongoUri);
 await configurePassport();
 const server = createApp().listen(config.port, () => logger.info({ port: config.port, origin: config.origin }, 'listening'));
+if (config.metricsPort) startMetricsServer(config.metricsPort).unref(); // unref: never delays graceful shutdown
 
 // `docker stop` / a deploy sends SIGTERM. As PID 1 in a container Node ignores it by default and gets SIGKILLed after 10 s,
 // cutting requests mid-way. Instead: stop accepting connections, let in-flight requests finish, close the DB, exit.
