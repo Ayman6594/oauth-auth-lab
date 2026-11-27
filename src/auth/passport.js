@@ -4,6 +4,7 @@ import { Strategy as GitHubStrategy } from 'passport-github2';
 import * as oidc from 'openid-client';
 import { Strategy as OidcStrategy } from 'openid-client/passport';
 import { config } from '../config.js';
+import { logger } from '../logger.js';
 import { User } from '../models/User.js';
 import { verifyPassword, DUMMY_HASH } from './password.js';
 
@@ -37,23 +38,23 @@ passport.use(
  * - New identity whose email already exists -> REFUSE. Auto-linking by email lets an attacker who
  *   pre-registered victim@x.com take over the victim's account (pre-account hijacking).
  * - Otherwise          -> create a user.
+ * Returns [user | false, info]: info.message on refusal, info.linked only when an identity was really added.
  */
 export async function resolveOAuthUser(currentUser, provider, providerId, email, displayName) {
   const owner = await User.findOne({ providers: { $elemMatch: { provider, providerId } } });
   if (currentUser) {
-    if (owner && !owner._id.equals(currentUser._id)) return [false, 'identity_linked_elsewhere'];
-    if (!owner) {
-      currentUser.providers.push({ provider, providerId });
-      await currentUser.save();
-    }
-    return [currentUser];
+    if (owner && !owner._id.equals(currentUser._id)) return [false, { message: 'identity_linked_elsewhere' }];
+    if (owner) return [currentUser]; // already linked: a plain re-login
+    currentUser.providers.push({ provider, providerId });
+    await currentUser.save();
+    return [currentUser, { linked: true }];
   }
   if (owner) return [owner];
-  if (email && (await User.exists({ email }))) return [false, 'email_in_use'];
+  if (email && (await User.exists({ email }))) return [false, { message: 'email_in_use' }];
   return [await User.create({ email, displayName, providers: [{ provider, providerId }] })];
 }
 
-const finish = (done) => ([user, message]) => done(null, user, message && { message });
+const finish = (done) => ([user, info]) => done(null, user, info);
 
 // openid-client sends only PKCE when the provider supports it; we also add state + nonce (defense in depth).
 // Its callback handler verifies both because they are stored with the PKCE verifier in the session.
@@ -67,13 +68,19 @@ class GoogleStrategy extends OidcStrategy {
 }
 
 export async function configurePassport() {
+  let oidcConfig;
   if (config.google) {
     // Discovery fetches Google's endpoints + signing keys (JWKS) from /.well-known/openid-configuration.
-    const oidcConfig = await oidc.discovery(
-      new URL('https://accounts.google.com'),
-      config.google.clientId,
-      config.google.clientSecret,
-    );
+    // If Google is unreachable, run without it instead of taking local/GitHub login down too.
+    // shortcut: Google stays off until the next restart; add a background retry if this happens in production.
+    try {
+      oidcConfig = await oidc.discovery(new URL('https://accounts.google.com'), config.google.clientId, config.google.clientSecret);
+    } catch (err) {
+      logger.error({ err }, 'google oidc discovery failed: google login disabled');
+      config.google = null;
+    }
+  }
+  if (config.google) {
     passport.use(
       'google',
       new GoogleStrategy(

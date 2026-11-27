@@ -4,7 +4,7 @@ import { hashPassword } from '../auth/password.js';
 import { User } from '../models/User.js';
 import { config } from '../config.js';
 import { audit } from '../logger.js';
-import { ipLimiter, accountLimiter } from '../security.js';
+import { ipLimiter, accountLimiter, accountKey } from '../security.js';
 
 export const authRouter = Router();
 
@@ -24,10 +24,10 @@ const authenticate = (strategy, failureUrl) => (req, res, next) =>
       audit(req, 'auth.login.failure', { method: strategy, reason, email: isOAuth ? undefined : req.body.email });
       return res.redirect(failureUrl);
     }
-    const linking = isOAuth && !!req.user;
     req.login(user, (loginErr) => {
       if (loginErr) return next(loginErr);
-      audit(req, linking ? 'auth.link' : 'auth.login.success', { method: strategy, userId: user.id });
+      if (!isOAuth) accountLimiter.resetKey(accountKey(req)); // a typo after a good login must not lock the user out
+      audit(req, info?.linked ? 'auth.link' : 'auth.login.success', { method: strategy, userId: user.id });
       res.redirect('/');
     });
   })(req, res, next);
@@ -96,8 +96,23 @@ authRouter.post('/logout', (req, res, next) => {
   });
 });
 
+/**
+ * RFC 9207: GitHub names itself in `iss` on the callback. Another issuer = a response from (or mixed up with) another IdP.
+ * Missing `iss` is allowed (GitHub's error redirects may omit it); per-provider callback URLs are the main mix-up defense.
+ * Google's `iss` is already enforced by openid-client.
+ */
+const GITHUB_ISSUER = 'https://github.com/login/oauth';
+function checkGitHubIssuer(req, res, next) {
+  if (req.query.iss === undefined || req.query.iss === GITHUB_ISSUER) return next();
+  audit(req, 'auth.login.failure', { method: 'github', reason: 'iss_mismatch' });
+  res.redirect('/?error=oauth');
+}
+
 for (const name of ['google', 'github']) {
   if (!config[name]) continue;
-  authRouter.get(`/${name}`, passport.authenticate(name));
-  authRouter.get(`/${name}/callback`, authenticate(name, '/?error=oauth'));
+  // Checked per request: configurePassport() can disable a provider after these routes are registered (Google outage at startup).
+  const enabled = (req, res, next) => (config[name] ? next() : next('router'));
+  const callback = authenticate(name, '/?error=oauth');
+  authRouter.get(`/${name}`, enabled, passport.authenticate(name));
+  authRouter.get(`/${name}/callback`, enabled, name === 'github' ? [checkGitHubIssuer, callback] : callback);
 }

@@ -53,13 +53,13 @@ export const ipLimiter = rateLimit({
   handler: tooMany,
 });
 
-// Per account: stops a botnet spreading guesses for ONE email across many IPs. Only failures count.
+export const accountKey = (req) => `acct:${String(req.body?.email ?? '').trim().toLowerCase()}`;
+
+// Per account: stops a botnet spreading guesses for ONE email across many IPs. A successful login resets it (routes/auth.js).
 export const accountLimiter = rateLimit({
   windowMs: window,
   limit: 5,
   identifier: 'account',
-  keyGenerator: (req) => `acct:${String(req.body?.email ?? '').trim().toLowerCase()}`,
-  requestWasSuccessful: (req) => req.isAuthenticated(),
-  skipSuccessfulRequests: true,
+  keyGenerator: accountKey,
   handler: tooMany,
 });
