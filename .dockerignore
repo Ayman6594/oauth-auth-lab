@@ -1,0 +1,7 @@
+# Allow-list: only what the image needs enters the build context.
+# A new secret file (.env.local, *.pem) can never leak into an image by accident.
+*
+!package.json
+!package-lock.json
+!src/
+!public/

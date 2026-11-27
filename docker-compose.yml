@@ -1,0 +1,52 @@
+# Local stack: app + MongoDB. `docker compose up --build`, then http://localhost:3000
+# Secrets come from .env (compose reads it for ${...}); see .env.example.
+name: oauth-auth-lab
+
+services:
+  app:
+    build: .
+    image: oauth-auth-lab:local
+    env_file: .env
+    environment:
+      # Local = plain http. Production mode requires https (Secure cookies, __Host- prefix): Phase 8, behind TLS.
+      NODE_ENV: development
+      MONGODB_URI: mongodb://app:${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env}@mongo:27017/oauth-auth-lab?authSource=oauth-auth-lab
+    ports:
+      - "127.0.0.1:3000:3000" # loopback only: the default 0.0.0.0 would expose the app to the whole LAN
+    depends_on:
+      mongo:
+        condition: service_healthy
+    read_only: true # nothing in the container can write files...
+    tmpfs: [/tmp] # ...except a RAM-only /tmp
+    cap_drop: [ALL] # no Linux capabilities: a plain unprivileged process
+    security_opt: ["no-new-privileges:true"] # setuid binaries can't escalate
+    networks: [edge, db]
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:8.3.17
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?set MONGO_APP_PASSWORD in .env} # read by mongo-init.js
+    volumes:
+      - mongo-data:/data/db
+      - ./docker/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    # No `ports:`: MongoDB is not reachable from the host, only from the app over the `db` network.
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    security_opt: ["no-new-privileges:true"]
+    networks: [db]
+    restart: unless-stopped
+
+networks:
+  edge: {} # internet access (Google/GitHub) + the published port
+  db:
+    internal: true # no route to the internet or the host: MongoDB can't phone home or be reached from outside
+
+volumes:
+  mongo-data: {}
