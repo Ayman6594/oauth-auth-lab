@@ -63,41 +63,99 @@ Details, sequence diagrams and trust boundaries: [docs/architecture.md](docs/arc
 **Not implemented:** email verification, password reset, MFA, account deletion, a live deployment
 (prepared and documented in [docs/deploy.md](docs/deploy.md), skipped because every free host wanted a payment card).
 
-## Quick start
+## How to use it
 
-Needs Docker Desktop (with Compose) and, for tests, Node.js 26.
+About 10 minutes. Works on Windows, macOS and Linux. Commands below work in PowerShell and in a macOS/Linux terminal
+unless marked otherwise.
+
+### 1. Install
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (free). This is all you need to run the app.
+- [Node.js 26](https://nodejs.org/) only if you want to run the tests.
+
+### 2. Get the code
+
+Either click **Code → Download ZIP** on GitHub and unzip it, or:
 
 ```bash
 git clone https://github.com/Ayman6594/oauth-auth-lab.git
-cd oauth-auth-lab
+```
+
+Open a terminal in the project folder (`oauth-auth-lab`, or `oauth-auth-lab-main` from the ZIP).
+
+### 3. Create your settings file
+
+```bash
 cp .env.example .env
 ```
 
-Fill these in `.env` (generate each value with the command below, one run per variable):
+Open `.env` in a text editor and give each of these a random value (run the command once per variable, paste the
+result after the `=`):
 
 - `SESSION_SECRET`, `MONGO_ROOT_PASSWORD`, `MONGO_APP_PASSWORD` (required)
-- `GRAFANA_ADMIN_PASSWORD` (only for the monitoring profile)
+- `GRAFANA_ADMIN_PASSWORD` (for the monitoring dashboards)
+
+Windows PowerShell (no Node needed):
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b).TrimEnd('=').Replace('+','-').Replace('/','_')
+```
+
+macOS / Linux:
+
+```bash
+openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
+```
+
+Or, with Node installed (any OS):
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-Start the app and MongoDB, then open http://localhost:3000:
+`.env` is in `.gitignore`: your values stay on your machine. Leave the other variables empty.
 
-```bash
-docker compose up -d --build
-```
-
-With Prometheus (http://127.0.0.1:9090) and Grafana (http://127.0.0.1:3001, user `admin`):
+### 4. Start it
 
 ```bash
 docker compose --profile monitoring up -d --build
 ```
 
-Google/GitHub buttons appear only after you create your own OAuth apps (callback
-`http://localhost:3000/auth/google/callback` / `.../auth/github/callback`) and set the `GOOGLE_*` / `GITHUB_*` variables.
+The first run downloads images and builds the app (a few minutes). Check that everything is up:
 
-Tests need a MongoDB on `127.0.0.1:27017` (the test database is dropped on every run):
+```bash
+docker compose ps
+```
+
+`app` and `mongo` should say `healthy`. (Without `--profile monitoring` only the app and MongoDB start.)
+
+### 5. Try it
+
+1. Open http://localhost:3000, register with any email and a password of 15+ characters.
+2. Open http://localhost:3000/profile: it shows your account. Log out, log back in.
+3. Try a wrong password 6 times on one email: the account is locked for 15 minutes (brute-force defense).
+4. Open Grafana at http://127.0.0.1:3001 (user `admin`, password = your `GRAFANA_ADMIN_PASSWORD`) → Dashboards →
+   **oauth-auth-lab**: you'll see your logins and failures.
+5. Open Prometheus at http://127.0.0.1:9090/alerts. Make more than 10 failed logins within 5 minutes (step 3
+   counts; use two other emails, since each email locks after 5): `FailedLoginSpike` turns pending, then firing
+   (about 1–2 minutes).
+
+### 6. Optional: Google and GitHub login
+
+The buttons appear only once you create your own OAuth apps (free) and put their keys in `.env`:
+
+- **Google:** [Google Cloud Console](https://console.cloud.google.com/apis/credentials) → Create credentials →
+  OAuth client ID → Web application. Redirect URI: `http://localhost:3000/auth/google/callback`.
+  Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_CALLBACK_URL` (same URI).
+- **GitHub:** [Settings → Developer settings → OAuth Apps](https://github.com/settings/developers) → New OAuth App.
+  Callback URL: `http://localhost:3000/auth/github/callback`.
+  Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `GITHUB_CALLBACK_URL` (same URL).
+
+Then restart: `docker compose --profile monitoring up -d`.
+
+### 7. Optional: run the tests
+
+Tests need Node.js and a MongoDB on `127.0.0.1:27017` (the test database is dropped on every run):
 
 ```bash
 docker run -d --name oauth-mongo -p 127.0.0.1:27017:27017 mongo:8.3.17
@@ -105,13 +163,30 @@ docker run -d --name oauth-mongo -p 127.0.0.1:27017:27017 mongo:8.3.17
 
 ```bash
 npm ci
+```
+
+```bash
 npm test
 ```
 
-Stop everything (data volumes are kept):
+Expect `Tests: 44 passed`.
+
+### 8. Stop or remove
+
+Stop (your accounts and data are kept):
 
 ```bash
 docker compose --profile monitoring down
+```
+
+Remove everything, including the database (cannot be undone):
+
+```bash
+docker compose --profile monitoring down -v
+```
+
+```bash
+docker rm -f oauth-mongo
 ```
 
 ## Security decisions
@@ -189,7 +264,7 @@ docs/                  concepts, attacks, containers, CI/CD, deploy, monitoring,
 | `Too many attempts. Try again in 15 minutes.` | Rate limit. Wait, or restart the app (counters are in memory). |
 | `curl` in PowerShell behaves oddly | PowerShell 5.1 aliases `curl` to `Invoke-WebRequest`. Use `curl.exe`. |
 | Log file looks like binary / grep finds nothing | `Tee-Object` in PowerShell 5.1 writes UTF-16. Use `grep -a`, or read logs with `docker compose logs`. |
-| `npm test` hangs or fails to connect | No MongoDB on 127.0.0.1:27017. Start the `oauth-mongo` container (Quick start). |
+| `npm test` hangs or fails to connect | No MongoDB on 127.0.0.1:27017. Start the `oauth-mongo` container (How to use it, step 7). |
 | Port 3000/3001/9090 already in use | Another stack or dev server is running. `docker compose ps`, stop it, or change the host port. |
 
 ## What I learned
