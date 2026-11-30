@@ -1,5 +1,8 @@
 # oauth-auth-lab
 
+[![CI](https://github.com/Ayman6594/oauth-auth-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Ayman6594/oauth-auth-lab/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A small Node.js login service built to learn authentication security end to end: local email/password accounts
 (argon2id), "Sign in with Google" (OpenID Connect) and "Sign in with GitHub" (OAuth 2.0), with server-side sessions
 in MongoDB. Around it: attacks run against it, automated tests, a hardened container, a CI pipeline with security
@@ -200,3 +203,7 @@ docs/                  concepts, attacks, containers, CI/CD, deploy, monitoring,
 - Most container CVEs came from npm itself, which the runtime never used. Removing it took Trivy from 30 findings to 0.
 - "Free tier" and "no card needed" are different things. With a card on file, overages can be billed.
 - Metrics say *that* something is wrong; logs say *who*. High-cardinality labels (IP, email) belong in logs.
+
+## License
+
+[MIT](LICENSE): free to use, copy and change, as long as the copyright notice is kept.
