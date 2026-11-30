@@ -85,7 +85,7 @@ flowchart LR
 
 | Category | Threat | How it applies here | L | I | Mitigation (file ref) | Gap | Status |
 |---|---|---|---|---|---|---|---|
-| Spoofing | Password guessing / credential stuffing | Public login form | H | H | IP limiter 20/15 min `src/security.js:48`, account limiter 5/15 min `src/security.js:59`, generic errors, argon2id | Limits in memory (reset on restart, per instance); no MFA, no breached-password check | confirmed (tests rate-limit, Attack 6) |
+| Spoofing | Password guessing / credential stuffing | Public login form | H | H | IP limiter 20/15 min `src/security.js:58`, account limiter 5/15 min `src/security.js:69`, generic errors, argon2id | Limits in memory (reset on restart, per instance); no MFA, no breached-password check | confirmed (tests rate-limit, Attack 6) |
 | Spoofing | Session hijacking | Stolen cookie | M | H | `HttpOnly`, `SameSite=Lax`, `Secure` + `__Host-` in prod `src/app.js:47-50`, 8 h lifetime, CSP | No idle timeout; no binding to device | confirmed |
 | Spoofing | Session fixation | Attacker plants a session ID | L | H | Passport 0.7 regenerates on `req.login` | none | confirmed (test "login issues a NEW session id") |
 | Spoofing | OAuth login CSRF / code injection | Attacker's code in victim's browser | M | H | `state` + PKCE (GitHub `src/auth/passport.js:106-107`, Google openid-client + `:65`) | none | confirmed (tests missing/tampered state, no session) |
@@ -106,6 +106,7 @@ flowchart LR
 | DoS | argon2 CPU/memory exhaustion | Many logins with long passwords | M | M | 128-char cap, 10 kB body, IP limiter | Distributed attack still runs 19 MiB hashes in parallel | suspected |
 | DoS | Account lockout | 5 bad attempts lock a victim for 15 min | M | L | Lockout is temporary, reset on success | Attacker can keep a victim locked out | confirmed (by design) |
 | DoS | Email squatting | Attacker registers victim's email; victim's Google/GitHub sign-up then refused | L | L | Refusal is the safe choice | No email verification / reclaim flow | confirmed (by design) |
+| DoS | Request flood (OAuth callbacks, session lookups) | Many requests from one IP to any route | M | M | General limiter 300/15 min per IP on all routes but `/health` `src/security.js:49` | Distributed floods; in-memory counters | confirmed (rate-limit test; CodeQL js/missing-rate-limiting closed) |
 | DoS | IdP outage at startup | Google unreachable | M | M | Google disabled, rest keeps working `src/auth/passport.js` | No retry until restart | confirmed (startup test) |
 | Elevation | Privilege escalation in app | Roles/admin | — | — | No roles exist | — | N/A |
 | Elevation | Container escape / code rewrite | RCE in Node | L | H | Non-root, read-only FS, `cap_drop ALL`, no-new-privileges, no npm in image | none | confirmed (Phase 6 checks) |

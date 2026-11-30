@@ -52,3 +52,13 @@ describe('per-IP limiter (20 requests / 15 min)', () => {
     expect(logs.audit()).toContainEqual(expect.objectContaining({ event: 'security.rate_limited', limiter: 'ip' }));
   });
 });
+
+describe('general limiter (300 requests / 15 min, all routes but /health)', () => {
+  test('blocks a flood from one IP; health probes still pass', async () => {
+    let status, n = sent; // earlier login requests already count toward the 300
+    while (n++ < 301 && (status = (await request(app).get('/providers')).status) === 200);
+    expect(status).toBe(429);
+    expect(logs.audit()).toContainEqual(expect.objectContaining({ event: 'security.rate_limited', limiter: 'general' }));
+    expect((await request(app).get('/health')).status).toBe(200);
+  });
+});

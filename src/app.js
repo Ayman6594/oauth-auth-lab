@@ -6,7 +6,7 @@ import { config } from './config.js';
 import { passport } from './auth/passport.js';
 import { authRouter } from './routes/auth.js';
 import { httpLogger } from './logger.js';
-import { securityHeaders, sameOriginOnly } from './security.js';
+import { securityHeaders, sameOriginOnly, generalLimiter } from './security.js';
 
 // Not connection.asPromise(): it resolves immediately (with no client) if connect() hasn't been called yet.
 const mongoClient = () =>
@@ -33,6 +33,7 @@ export function createApp() {
   });
 
   app.use(httpLogger);
+  app.use(generalLimiter); // before body parsing and sessions: a flood is rejected before any DB or IdP work
   app.use(express.urlencoded({ extended: false, limit: '10kb' }));
   app.use(sameOriginOnly); // CSRF gate before anything that changes state
   app.use(

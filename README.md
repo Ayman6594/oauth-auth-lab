@@ -124,7 +124,7 @@ docker compose --profile monitoring down
 | OAuth | `state`, PKCE S256, nonce (Google); `iss` checked (RFC 9207); exact callback URLs on our origin | Stops login CSRF, code injection/interception, ID token replay and IdP mix-up. |
 | Account linking | Never auto-link by email; only verified provider emails stored | An attacker who pre-registers your email can't take over your Google login. |
 | Headers | Helmet: CSP with scripts/styles/fonts from `'self'` only and no inline JS, HSTS, `nosniff`, `frame-ancestors 'self'`; Permissions-Policy | Injected scripts/styles don't run; other sites can't frame the page (clickjacking). |
-| Rate limits | 20/15 min per IP on login+register; 5/15 min per account, reset after a good login | Slows brute force from one IP and password guessing across many IPs. |
+| Rate limits | 300/15 min per IP on every route but `/health`; 20/15 min per IP on login+register; 5/15 min per account, reset after a good login | Caps floods (each OAuth callback calls Google/GitHub), slows brute force from one IP and password guessing across many IPs. |
 | Errors | Clients get `internal_error` / `bad_request`; details go to the log | No stack traces or library messages leak. |
 | Logs | Allow-listed request fields (no cookies, no query strings with OAuth codes) | Secrets never land in logs. |
 | Metrics | Separate internal port; no IP/email labels | Metrics don't leak to the internet and can't be blown up by attacker-chosen values. |
@@ -163,7 +163,7 @@ src/
   models/User.js       user schema and unique indexes
   routes/auth.js       /auth/register, /login, /logout, OAuth routes
 public/                static page (no inline JS, CSP-compatible)
-tests/                 Jest + Supertest suites (43 tests)
+tests/                 Jest + Supertest suites (44 tests)
 attacks/               lab-only attack demos (CSRF page, hash-cost benchmark)
 monitoring/            Prometheus config + alert rules, Grafana provisioning + dashboard
 docker/mongo-init.js   creates the least-privilege `app` DB user

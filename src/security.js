@@ -44,6 +44,16 @@ const tooMany = (req, res, next, options) => {
 // shortcut: in-memory counters reset on restart and aren't shared between instances; use a Redis/Mongo store when scaling out.
 const window = 15 * 60 * 1000;
 
+// Per IP, every route except /health: caps floods of OAuth callbacks (each one calls Google/GitHub) and session
+// lookups. Far above normal use (a page load is ~5 requests).
+export const generalLimiter = rateLimit({
+  windowMs: window,
+  limit: 300,
+  identifier: 'general',
+  keyGenerator: (req) => ipKeyGenerator(req.ip),
+  handler: tooMany,
+});
+
 // Per IP: slows one machine hammering login/register (brute force, mass registration).
 export const ipLimiter = rateLimit({
   windowMs: window,
