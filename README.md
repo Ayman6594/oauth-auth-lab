@@ -158,7 +158,7 @@ Then restart: `docker compose --profile monitoring up -d`.
 Tests need Node.js and a MongoDB on `127.0.0.1:27017` (the test database is dropped on every run):
 
 ```bash
-docker run -d --name oauth-mongo -p 127.0.0.1:27017:27017 mongo:8.3.17
+docker run -d --name oauth-mongo -p 127.0.0.1:27017:27017 mongo:9.0.8
 ```
 
 ```bash
